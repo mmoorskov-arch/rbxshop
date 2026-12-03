@@ -1,0 +1,172 @@
+name: Build TurnRelay iOS
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: turnrelay-ios-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-ios:
+    runs-on: macos-15
+    timeout-minutes: 180
+    steps:
+      - name: Checkout build wrapper
+        uses: actions/checkout@v4
+
+      - name: Checkout sing-box v1.14.0
+        uses: actions/checkout@v4
+        with:
+          repository: SagerNet/sing-box
+          ref: v1.14.0
+          path: deps/sing-box
+
+      - name: Checkout TurnRelay
+        uses: actions/checkout@v4
+        with:
+          repository: romanrublev/turnrelay
+          ref: main
+          path: deps/turnrelay
+
+      - name: Checkout sing-box for Apple
+        uses: actions/checkout@v4
+        with:
+          repository: SagerNet/sing-box-for-apple
+          ref: main
+          path: deps/sing-box-for-apple
+          submodules: recursive
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.1'
+          cache: false
+
+      - name: Record source revisions
+        shell: bash
+        run: |
+          {
+            echo "sing_box=$(git -C deps/sing-box rev-parse HEAD)"
+            echo "turnrelay=$(git -C deps/turnrelay rev-parse HEAD)"
+            echo "sing_box_for_apple=$(git -C deps/sing-box-for-apple rev-parse HEAD)"
+          } | tee build-revisions.txt
+
+      - name: Register native TurnRelay outbound
+        shell: bash
+        working-directory: deps/sing-box
+        run: |
+          set -euo pipefail
+          git apply --check ../../patches/register-turnrelay-outbound.patch
+          git apply ../../patches/register-turnrelay-outbound.patch
+          go mod edit -require=github.com/romanrublev/turnrelay/singbox@v0.0.0
+          go mod edit -replace=github.com/romanrublev/turnrelay/singbox=../turnrelay/singbox
+          go mod edit -replace=github.com/romanrublev/turnrelay=../turnrelay
+          gofmt -w experimental/libbox/config.go
+          grep -n "turnrelaybox.RegisterOutbound" experimental/libbox/config.go
+
+      - name: Install gomobile tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          go install github.com/sagernet/gomobile/cmd/gomobile@v0.1.13
+          go install github.com/sagernet/gomobile/cmd/gobind@v0.1.13
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+          "$(go env GOPATH)/bin/gomobile" version || true
+
+      - name: Build custom Libbox.xcframework
+        shell: bash
+        working-directory: deps/sing-box
+        env:
+          GOMAXPROCS: '4'
+          GOFLAGS: '-p=4'
+        run: |
+          set -euo pipefail
+          go run ./cmd/internal/build_libbox -target apple
+          test -d ../sing-box-for-apple/Libbox.xcframework
+          echo "Custom Libbox.xcframework created"
+
+      - name: Prepare minimal iOS VPN entitlements
+        shell: bash
+        working-directory: deps/sing-box-for-apple
+        run: |
+          python3 - <<'PY'
+          import plistlib
+          from pathlib import Path
+
+          keep = {
+              "com.apple.developer.networking.networkextension",
+              "com.apple.security.application-groups",
+          }
+          for filename in ("SFI/SFI.entitlements", "Extension/Extension.entitlements"):
+              path = Path(filename)
+              with path.open("rb") as f:
+                  data = plistlib.load(f)
+              data = {key: value for key, value in data.items() if key in keep}
+              with path.open("wb") as f:
+                  plistlib.dump(data, f, sort_keys=True)
+              print(f"Prepared {filename}: {sorted(data)}")
+          PY
+
+      - name: Resolve Xcode packages
+        shell: bash
+        working-directory: deps/sing-box-for-apple
+        run: |
+          set -euo pipefail
+          xcodebuild -resolvePackageDependencies -project sing-box.xcodeproj -scheme SFI
+
+      - name: Archive unsigned iOS app
+        shell: bash
+        working-directory: deps/sing-box-for-apple
+        run: |
+          set -euo pipefail
+          xcodebuild archive \
+            -project sing-box.xcodeproj \
+            -scheme SFI \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -archivePath "$GITHUB_WORKSPACE/build/SFI.xcarchive" \
+            -derivedDataPath "$GITHUB_WORKSPACE/build/DerivedData" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY='' \
+            BASE_PACKAGE_IDENTIFIER=com.mmoorskov.turnrelay \
+            APP_GROUP_IDENTIFIER=group.com.mmoorskov.turnrelay
+
+      - name: Package unsigned IPA
+        shell: bash
+        run: |
+          set -euo pipefail
+          APP_PATH="$(find "$GITHUB_WORKSPACE/build/SFI.xcarchive/Products/Applications" -maxdepth 1 -name '*.app' -print -quit)"
+          if [[ -z "$APP_PATH" ]]; then
+            echo "No iOS app bundle found in archive" >&2
+            exit 1
+          fi
+          mkdir -p "$GITHUB_WORKSPACE/build/ipa/Payload"
+          ditto "$APP_PATH" "$GITHUB_WORKSPACE/build/ipa/Payload/$(basename "$APP_PATH")"
+          (cd "$GITHUB_WORKSPACE/build/ipa" && /usr/bin/zip -qr "$GITHUB_WORKSPACE/build/TurnRelay-SFI-unsigned.ipa" Payload)
+          {
+            echo "Artifact: TurnRelay-SFI-unsigned.ipa"
+            echo "Signed: no"
+            echo "Bundle ID: com.mmoorskov.turnrelay"
+            echo "App Group: group.com.mmoorskov.turnrelay"
+            echo "Network Extension: packet-tunnel-provider"
+            cat "$GITHUB_WORKSPACE/build-revisions.txt"
+          } > "$GITHUB_WORKSPACE/build/BUILD-INFO.txt"
+          ls -lh "$GITHUB_WORKSPACE/build/TurnRelay-SFI-unsigned.ipa"
+
+      - name: Upload unsigned IPA and build information
+        uses: actions/upload-artifact@v4
+        with:
+          name: turnrelay-sfi-unsigned-ipa
+          path: |
+            build/TurnRelay-SFI-unsigned.ipa
+            build/BUILD-INFO.txt
+          if-no-files-found: error
+          retention-days: 7
