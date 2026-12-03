@@ -63,8 +63,7 @@ jobs:
         working-directory: deps/sing-box
         run: |
           set -euo pipefail
-          git apply --check ../../patches/register-turnrelay-outbound.patch
-          git apply ../../patches/register-turnrelay-outbound.patch
+          python3 ../../scripts/patch_turnrelay.py
           go mod edit -require=github.com/romanrublev/turnrelay/singbox@v0.0.0
           go mod edit -replace=github.com/romanrublev/turnrelay/singbox=../turnrelay/singbox
           go mod edit -replace=github.com/romanrublev/turnrelay=../turnrelay
