@@ -10,7 +10,7 @@ index 08aa8ff..0000000 100644
  	"github.com/sagernet/sing-box/log"
  	"github.com/sagernet/sing-box/option"
  	"github.com/sagernet/sing-box/schema"
-@@ -32,7 +33,9 @@ func baseContext(platformInterface PlatformInterface) context.Context {
+@@ -37,4 +38,6 @@ func baseContext(platformInterface PlatformInterface) context.Context {
  	}
  	ctx := context.Background()
  	ctx = filemanager.WithDefault(ctx, sWorkingPath, sTempPath, sUserID, sGroupID)
