@@ -15,9 +15,16 @@ concurrency:
 
 jobs:
   build-ios:
-    runs-on: macos-15-intel
+    runs-on: macos-26-intel
     timeout-minutes: 180
     steps:
+      - name: Verify Apple build toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          swift --version
+
       - name: Checkout build wrapper
         uses: actions/checkout@v4
 
