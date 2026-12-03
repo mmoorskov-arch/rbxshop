@@ -3,7 +3,7 @@ index 08aa8ff..0000000 100644
 --- a/experimental/libbox/config.go
 +++ b/experimental/libbox/config.go
 @@ -11,6 +11,7 @@ import (
- 	"github.com/sagernet/sing-box/constant"
+ 	C "github.com/sagernet/sing-box/constant"
  	"github.com/sagernet/sing-box/dns"
  	"github.com/sagernet/sing-box/include"
 +	turnrelaybox "github.com/romanrublev/turnrelay/singbox"
