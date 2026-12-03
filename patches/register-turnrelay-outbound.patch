@@ -1,0 +1,21 @@
+diff --git a/experimental/libbox/config.go b/experimental/libbox/config.go
+index 08aa8ff..0000000 100644
+--- a/experimental/libbox/config.go
++++ b/experimental/libbox/config.go
+@@ -11,6 +11,7 @@ import (
+ 	"github.com/sagernet/sing-box/constant"
+ 	"github.com/sagernet/sing-box/dns"
+ 	"github.com/sagernet/sing-box/include"
++	turnrelaybox "github.com/romanrublev/turnrelay/singbox"
+ 	"github.com/sagernet/sing-box/log"
+ 	"github.com/sagernet/sing-box/option"
+ 	"github.com/sagernet/sing-box/schema"
+@@ -32,7 +33,9 @@ func baseContext(platformInterface PlatformInterface) context.Context {
+ 	}
+ 	ctx := context.Background()
+ 	ctx = filemanager.WithDefault(ctx, sWorkingPath, sTempPath, sUserID, sGroupID)
+-	return box.Context(ctx, include.InboundRegistry(), include.OutboundRegistry(), include.EndpointRegistry(), dnsRegistry, include.ServiceRegistry(), include.CertificateProviderRegistry())
++	outboundRegistry := include.OutboundRegistry()
++	turnrelaybox.RegisterOutbound(outboundRegistry)
++	return box.Context(ctx, include.InboundRegistry(), outboundRegistry, include.EndpointRegistry(), dnsRegistry, include.ServiceRegistry(), include.CertificateProviderRegistry())
+ }
