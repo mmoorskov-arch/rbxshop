@@ -70,6 +70,17 @@ jobs:
           gofmt -w experimental/libbox/config.go
           grep -n "turnrelaybox.RegisterOutbound" experimental/libbox/config.go
 
+      - name: Tidy combined Go module graph
+        shell: bash
+        working-directory: deps/sing-box
+        env:
+          GOMAXPROCS: '4'
+          GOFLAGS: '-p=4'
+        run: |
+          set -euo pipefail
+          go mod tidy
+          go mod verify
+
       - name: Install gomobile tools
         shell: bash
         run: |
