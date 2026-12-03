@@ -98,7 +98,7 @@ jobs:
           GOFLAGS: '-p=4'
         run: |
           set -euo pipefail
-          go run ./cmd/internal/build_libbox -target apple
+          go run ./cmd/internal/build_libbox -target apple -platform ios
           test -d ../sing-box-for-apple/Libbox.xcframework
           echo "Custom Libbox.xcframework created"
 
